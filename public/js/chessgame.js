@@ -1,133 +1,132 @@
-const socket = io();  // ab mera frontend jo haijo chalega fone pe ya desktop ab wo connected hai server se
+const socket = io();
 const chess = new Chess();
 const boardElement = document.querySelector(".chessboard");
-let draggedPeice = null;
+
+let roomId = null;
+let mode = null; // "online" or "local"
+let draggedPiece = null;
 let sourceSquare = null;
-let playerRole = null;
 
-
-// now we create the some function name
-const renderBoard = () => {
-    const board = chess.board();  // isse meraa chess ke sare colun row dimentiton aa chuke hai 
-    boardElement.innerHTML = "";  // isse mera av page khali dikhega 
-    board.forEach((row, rowindex) => {
-        row.forEach((square, squareindex) => {
-            const squareElement = document.createElement("div");
-            squareElement.classList.add("square",
-                (rowindex + squareindex) % 2 === 0 ? "light" : "dark"
-            );
-            squareElement.dataset.row = rowindex;
-            squareElement.dataset.col = squareindex;
-
-            if (square) {
-                const pieceElement = document.createElement("div");
-                pieceElement.classList.add("piece", square.color === 'w' ? "white" : "black");
-
-                pieceElement.innerText = getPeiceUnicode(square);
-                pieceElement.draggable = playerRole === square.color; // ✅ ab lowercase match hoga
-
-                pieceElement.addEventListener("dragstart", (e) => {
-                    if (pieceElement.draggable) {
-                        draggedPeice = pieceElement;
-                        sourceSquare = { row: rowindex, col: squareindex };
-                        e.dataTransfer.setData("text/plan", "");
-                    }
-                });
-
-                pieceElement.addEventListener("dragend", (e) => {
-                    draggedPeice = null;
-                    sourceSquare = null;
-                });
-
-                squareElement.appendChild(pieceElement);
-            }
-
-            squareElement.addEventListener("dragover", function (e) {
-                e.preventDefault();
-            });
-
-            squareElement.addEventListener("drop", function (e) {
-                e.preventDefault();
-                if (draggedPeice) {
-                    const targetSource = {
-                        row: parseInt(squareElement.dataset.row),
-                        col: parseInt(squareElement.dataset.col)
-                    };
-                    handleMove(sourceSquare, targetSource);
-                }
-            });
-
-            boardElement.appendChild(squareElement);
-        });
-    });
-
-    if (playerRole === 'b') {
-        boardElement.classList.add("flipped");
-    } else {
-        boardElement.classList.remove("flipped"); // ✅ "removed" → "remove"
-    }
+// Mode Switch
+function showMode(selected) {
+  mode = selected;
+  document.getElementById("onlineMode").classList.add("hidden");
+  document.getElementById("localMode").classList.add("hidden");
+  document.getElementById(selected + "Mode").classList.remove("hidden");
 }
 
+// Online Mode
+function createRoom() {
+  roomId = document.getElementById("roomIdInput").value;
+  socket.emit("createRoom", roomId);
+}
+socket.on("roomCreated", (id) => {
+  alert(`Room ${id} created! Share this ID to invite friend.`);
+});
 
+function joinRoom() {
+  roomId = document.getElementById("roomIdInput").value;
+  socket.emit("joinRoom", roomId);
+}
+socket.on("startGame", (id) => {
+  document.getElementById("gameArea").classList.remove("hidden");
+  renderBoard();
+});
+
+socket.on("boardState", (fen) => {
+  chess.load(fen);
+  renderBoard();
+});
+
+socket.on("move", (move) => {
+  chess.move(move);
+  renderBoard();
+});
+
+// Local Mode
+function startLocalGame() {
+  document.getElementById("gameArea").classList.remove("hidden");
+  chess.reset();
+  renderBoard();
+}
+
+// Reset/New Game
+function newGame() {
+  if (mode === "online") {
+    socket.emit("newGame", roomId);
+  } else {
+    chess.reset();
+    renderBoard();
+  }
+}
+
+// Render Board
+const renderBoard = () => {
+  const board = chess.board();
+  boardElement.innerHTML = "";
+  board.forEach((row, rowIndex) => {
+    row.forEach((square, colIndex) => {
+      const squareElement = document.createElement("div");
+      squareElement.classList.add("square", (rowIndex + colIndex) % 2 === 0 ? "light" : "dark");
+      squareElement.dataset.row = rowIndex;
+      squareElement.dataset.col = colIndex;
+
+      if (square) {
+        const pieceElement = document.createElement("div");
+        pieceElement.classList.add("piece");
+        pieceElement.innerText = getPieceUnicode(square);
+        pieceElement.draggable = true;
+
+        pieceElement.addEventListener("dragstart", (e) => {
+          draggedPiece = pieceElement;
+          sourceSquare = { row: rowIndex, col: colIndex };
+          e.dataTransfer.setData("text/plain", "");
+        });
+
+        pieceElement.addEventListener("dragend", () => {
+          draggedPiece = null;
+          sourceSquare = null;
+        });
+
+        squareElement.appendChild(pieceElement);
+      }
+
+      squareElement.addEventListener("dragover", (e) => e.preventDefault());
+      squareElement.addEventListener("drop", (e) => {
+        e.preventDefault();
+        if (draggedPiece) {
+          const targetSquare = {
+            row: parseInt(squareElement.dataset.row),
+            col: parseInt(squareElement.dataset.col),
+          };
+          handleMove(sourceSquare, targetSquare);
+        }
+      });
+
+      boardElement.appendChild(squareElement);
+    });
+  });
+};
 
 const handleMove = (source, target) => {
-    const move = {
-        from: `${String.fromCharCode(97 + source.col)}${8 - source.row}`,
-        to: `${String.fromCharCode(97 + target.col)}${8 - target.row}`,
-        promotion: 'q'
-    };
-    socket.emit("move", move)
-}
+  const move = {
+    from: `${String.fromCharCode(97 + source.col)}${8 - source.row}`,
+    to: `${String.fromCharCode(97 + target.col)}${8 - target.row}`,
+    promotion: "q",
+  };
 
-const getPeiceUnicode = (piece) => {
-    const pieceUnicode = {
-        // White pieces (uppercase)
-        P: "♙",
-        R: "♖",
-        N: "♘",
-        B: "♗",
-        Q: "♕",
-        K: "♔",
-
-        // Black pieces (lowercase)
-        p: "♟",
-        r: "♜",
-        n: "♞",
-        b: "♝",
-        q: "♛",
-        k: "♚"
-    };
-    return pieceUnicode[piece.color === "w" ? piece.type.toUpperCase() : piece.type] || "";
-}
-
-
-// ✅ yaha role lowercase bana diya
-socket.on("playerRole", function (role) {
-    playerRole = role.toLowerCase();
-    renderBoard();
-});
-
-socket.on("spectatorRole", function () {
-    playerRole = null;
-    renderBoard();
-});
-
-socket.on("boardState", function (fen) {
-    chess.load(fen);
-    renderBoard();
-})
-
-socket.on("move", function (move) {
+  if (mode === "online") {
+    socket.emit("move", { roomId, move });
+  } else {
     chess.move(move);
     renderBoard();
-})
+  }
+};
 
-renderBoard();
-
-
-
-// testing socket emit
-socket.emit('Hii');  // ye frontend se user hii masg bhejega backend ko 
-socket.on('Hello , How are you', function () {
-    console.log('masage recieved');
-})
+const getPieceUnicode = (piece) => {
+  const map = {
+    P: "♙", R: "♖", N: "♘", B: "♗", Q: "♕", K: "♔",
+    p: "♟", r: "♜", n: "♞", b: "♝", q: "♛", k: "♚",
+  };
+  return map[piece.type === piece.type.toLowerCase() ? piece.type : piece.type.toUpperCase()] || "";
+};
